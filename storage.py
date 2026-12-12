@@ -88,13 +88,21 @@ def save_schedules(schedules):
 
 
 # 일정 불러오기
-def load_schedules():
-    if not DATA_FILE.exists():
-        return []
+def read_saved_file():
+    """파일 부재와 저장된 빈 목록을 구분해야 하는 경우 사용한다."""
     try:
         with DATA_FILE.open("r", encoding="utf-8") as file:
             schedules = json.load(file)
     except (json.JSONDecodeError, UnicodeError) as exc:
         raise ValueError("저장 파일을 읽을 수 없습니다. 원본 파일을 확인하세요.") from exc
     _validate_schedules(schedules)
+    # 추가 필드까지 포함해 저장할 수 없는 값(NaN, 무한대 등)은 거부한다.
+    json.dumps(schedules, ensure_ascii=False, allow_nan=False).encode("utf-8")
     return schedules
+
+
+def load_schedules():
+    try:
+        return read_saved_file()
+    except FileNotFoundError:
+        return []

@@ -1,5 +1,10 @@
 from datetime import datetime
 
+from rich import box
+from rich.console import Console
+from rich.table import Table
+from rich.text import Text
+
 
 # 날짜 입력 및 형식 확인
 def input_due_date():
@@ -8,7 +13,7 @@ def input_due_date():
 
         try:
             date = datetime.strptime(due_date, "%Y-%m-%d")
-            return date.strftime("%Y-%m-%d")
+            return date.date().isoformat()
         except ValueError:
             print("올바른 날짜를 입력해 주세요.")
 
@@ -57,6 +62,26 @@ def list_schedules(schedules):
         print("등록된 일정이 없습니다.")
         return
 
+    console = Console()
+    if console.width >= 72:
+        table = Table(title="일정 목록", box=box.SIMPLE, header_style="bold cyan")
+        table.add_column("번호", justify="right")
+        table.add_column("이름", min_width=8)
+        for column in ("유형", "마감일", "중요도", "상태"):
+            table.add_column(column, no_wrap=True)
+        colors = {"high": "bold red", "medium": "yellow", "low": "cyan"}
+        for schedule in schedules:
+            priority = schedule["priority"]
+            status = Text("완료", style="green") if schedule["completed"] else Text("미완료")
+            table.add_row(
+                str(schedule["id"]), Text(schedule["title"]),
+                schedule["type"], schedule["due_date"],
+                Text(priority, style=colors[priority]), status,
+            )
+        console.print(table)
+        return
+
+    # 폭이 좁으면 열이 잘리지 않도록 기존 세로 목록을 사용한다.
     print("\n===== 일정 목록 =====")
 
     for schedule in schedules:
