@@ -1,3 +1,5 @@
+from copy import deepcopy
+
 from schedule import (
     add_schedule,
     edit_schedule,
@@ -14,7 +16,8 @@ from deadline import (
 from storage import (
     mark_completed,
     save_schedules,
-    load_schedules
+    load_schedules,
+    read_saved_file
 )
 
 
@@ -43,7 +46,17 @@ def show_dday(schedules):
 
 # 메인 프로그램
 def main():
-    schedules = []
+    try:
+        schedules = load_schedules()
+    except (ValueError, OSError) as e:
+        print(f"불러오기 오류: {e}")
+        print("원본 보호를 위해 종료합니다. schedules.json을 백업한 뒤 확인해 주세요.")
+        return 1
+
+    # 수정과 완료는 같은 딕셔너리를 바꾸므로 마지막 저장 상태를 따로 복사한다.
+    saved = deepcopy(schedules)
+    if schedules:
+        print(f"저장된 일정 {len(schedules)}건을 불러왔습니다.")
 
     while True:
         print("\n===== 대학생 과제 및 시험 일정 관리 =====")
@@ -106,20 +119,37 @@ def main():
 
         elif choice == "9":
             try:
+                if load_schedules() != saved:
+                    print("파일이 변경되었습니다. 저장을 중단합니다. 현재 목록과 파일을 확인해 주세요.")
+                    continue
+                if saved and not schedules:
+                    if input("기존 일정을 모두 지우고 저장할까요? (y/N): ").strip().lower() != "y":
+                        continue
                 save_schedules(schedules)
+                saved = deepcopy(schedules)
                 print("일정이 저장되었습니다.")
             except (ValueError, OSError) as e:
                 print(f"저장 오류: {e}")
 
         elif choice == "10":
             try:
-                schedules = load_schedules()
+                loaded = read_saved_file()
+                if schedules != saved:
+                    if input("미저장 변경을 버리고 불러올까요? (y/N): ").strip().lower() != "y":
+                        continue
+                schedules = loaded
+                saved = deepcopy(schedules)
                 print("일정을 불러왔습니다.")
                 list_schedules(schedules)
+            except FileNotFoundError:
+                print("저장 파일이 없습니다. 현재 일정을 유지합니다.")
             except (ValueError, OSError) as e:
                 print(f"불러오기 오류: {e}")
 
         elif choice == "0":
+            if schedules != saved:
+                if input("미저장 변경을 버리고 종료할까요? (y/N): ").strip().lower() != "y":
+                    continue
             print("프로그램을 종료합니다.")
             break
 
@@ -128,4 +158,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        raise SystemExit(main())
+    except (EOFError, KeyboardInterrupt):
+        print("\n입력이 중단되어 종료합니다. 마지막 저장 이후의 변경은 유실될 수 있습니다.")
+        raise SystemExit(130)
