@@ -224,3 +224,4 @@ __marimo__/
 # Schedule data files
 /schedules.json
 /.schedules-*.tmp
+/.schedules.lock

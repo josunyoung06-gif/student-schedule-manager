@@ -56,10 +56,10 @@
 - 데이터 저장 형식: JSON
 - 테스트 도구: unittest 및 수동 테스트
 
-초기 버전은 Python 표준 라이브러리만 사용했습니다. 표 표시를 추가한 버전에서는 **Rich 14.2.0**을 설치합니다. 조회와 정렬 결과를 열로 맞추고 중요도와 완료 상태를 색과 글자로 함께 구분합니다. 72열 미만에서는 같은 항목을 세로로 표시합니다.
+초기 버전은 Python 표준 라이브러리만 사용했습니다. 표 표시를 추가한 버전에서는 **Rich 14.2.0**을 설치합니다. 조회와 정렬 결과를 열로 맞추고 중요도와 완료 상태를 색과 글자로 함께 구분합니다. 72열 미만이거나 번호와 이름이 표 너비를 넘으면 같은 항목을 세로로 표시합니다. 목록과 D-Day에서는 탭과 줄바꿈 등을 `\t`, `\n`처럼 표시합니다. 출력할 수 없는 문자는 이스케이프 표기로 보일 수 있습니다. 실제 탭은 `\t`, 문자 그대로의 역슬래시와 t는 `\\t`로 구별합니다. 저장된 제목은 바뀌지 않습니다.
 
-- 표준 라이브러리(사용한 Python 버전에 포함) — datetime, json, os, pathlib, tempfile, copy. 테스트에는 unittest, io, contextlib 등도 사용합니다.
-- 보완본 검증 환경 — Linux, CPython 3.14.6 및 3.12.14. 위의 Windows 환경은 초기 팀 기록입니다.
+- 표준 라이브러리(사용한 Python 버전에 포함) — datetime, json, os, pathlib, tempfile, copy, sys, decimal, contextlib 및 운영체제별 msvcrt 또는 fcntl. 테스트에는 unittest, io, contextlib 등도 사용합니다.
+- 보완본 검증 환경 — Linux CPython 3.14.6 및 3.12.14, Windows CPython 3.14.7. 위의 Windows Python 3.14.6 환경은 초기 팀 기록입니다.
 - 설치 시 함께 확인한 간접 의존성은 markdown-it-py 4.3.0, mdurl 0.1.2, Pygments 2.21.0입니다. requirements.txt는 직접 사용하는 Rich 버전만 고정합니다.
 
 ## 5. 프로젝트 파일 구조
@@ -73,6 +73,8 @@ student-schedule-manager/
 ├── test_schedule.py
 ├── test_storage.py
 ├── test_cli.py
+├── test_regression.py
+├── test_v6.py
 ├── requirements.txt
 ├── docs/
 ├── .gitignore
@@ -88,12 +90,14 @@ student-schedule-manager/
 | test_schedule.py | 일정 관리 모듈 수동 테스트 |
 | test_storage.py | 저장 관리 모듈 자동화 단위 테스트 |
 | test_cli.py | 저장·불러오기·종료 시 데이터 보호 검사 |
+| test_regression.py | 파일 변경, 입력과 표시, 동시 저장 등 회귀 검사 |
+| test_v6.py | 저장 데이터, 숫자 경계, 입력 중단 및 표시 회귀 검사 |
 | requirements.txt | Rich 버전 지정 |
 | docs/ | 실행 화면 PNG 4장 |
 | .gitignore | Git 추적 제외 파일 설정 |
 | README.md | 프로젝트 소개 및 사용 방법 |
 
-일정 저장 기능을 실행하면 schedules.json 파일이 자동으로 생성됩니다.
+처음 저장하면 schedules.json이 생성됩니다. 같은 폴더의 .schedules.lock은 저장할 때 쓰는 잠금 파일입니다. 프로그램 종료 후 남아 있는 것이 정상이며 Git 추적에서 제외됩니다. 실행 중 삭제하지 마세요.
 
 ## 6. 공통 데이터 구조
 
@@ -117,7 +121,7 @@ schedule = {
 | 항목 | 자료형 | 설명 |
 |---|---|---|
 | id | int | 일정별 고유 번호 |
-| title | str | 과제 또는 시험 이름 |
+| title | str | 과제 또는 시험 이름입니다. 등록·수정할 때 공백 이외의 문자가 필요합니다. 기존 파일의 빈 이름도 불러와 수정할 수 있습니다. |
 | type | str | assignment(과제), exam(시험) |
 | due_date | str | 마감일(YYYY-MM-DD) |
 | priority | str | high(높음), medium(보통), low(낮음) |
@@ -196,7 +200,7 @@ schedule = {
 
 ### 9-1. 저장소 복제
 
-이미 소스 폴더가 있다면 9-2부터 진행합니다. 복제 시에는 아래 명령으로 받은 버전에 requirements.txt가 있는지 확인하세요. 보완 브랜치가 병합되기 전의 기본 브랜치에는 이 변경이 없습니다.
+이미 소스 폴더가 있다면 9-2부터 진행합니다. 복제 후 프로젝트 폴더에 requirements.txt가 있는지 확인하세요.
 
 ```bash
 git clone https://github.com/josunyoung06-gif/student-schedule-manager.git
@@ -260,7 +264,7 @@ D-Day는 프로그램 실행 환경의 현재 날짜를 기준으로 계산합�
 
 ### 9-5. 실제 실행 예시
 
-2026-12-12에 가상 일정을 입력해 Linux의 Python 3.14.6 프로그램을 실행했습니다. 실제 터미널 입출력을 xterm.js 화면에서 캡처했습니다. 날짜에 따라 D-Day 숫자는 달라집니다.
+2026-12-12에 이전 보완본에 가상 일정을 입력해 Linux의 Python 3.14.6 프로그램을 실행했습니다. 실제 터미널 입출력을 xterm.js 화면에서 캡처했습니다. 날짜에 따라 D-Day 숫자는 달라집니다.
 
 **① 등록과 조회** — 1번으로 실습 보고서를 추가한 뒤 4번을 누릅니다.
 
@@ -288,13 +292,18 @@ D-Day는 프로그램 실행 환경의 현재 날짜를 기준으로 계산합�
 - 메뉴 10번을 선택하면 저장된 일정 목록을 불러옵니다.
 - 프로그램을 종료한 후에도 저장된 데이터를 다시 불러올 수 있습니다.
 - 저장 과정에서 임시 파일을 활용하여 기존 데이터의 손상 가능성을 줄입니다.
-- 사용자 일정 데이터 및 임시 파일은 .gitignore를 통해 Git 추적 대상에서 제외합니다.
+- 사용자 일정 데이터, 잠금 파일 및 임시 파일은 .gitignore를 통해 Git 추적 대상에서 제외합니다.
 
 실행 시 storage.py 옆의 schedules.json을 읽습니다. 파일이 없으면 빈 목록에서 시작합니다. **자동 저장은 하지 않습니다.** 변경을 남기려면 종료 전에 9번을 누르고 저장 성공을 확인하세요.
 
 - 미저장 변경이 있는 상태에서 10번이나 0번을 선택하면 확인합니다. y 또는 Y만 폐기 동의로 처리합니다. Enter로 취소한 뒤 9번으로 저장할 수 있습니다.
 - 10번으로 불러올 파일이 없거나 손상된 경우 현재 목록을 유지합니다. 시작부터 파일을 읽을 수 없거나 데이터가 유효하지 않으면 원본을 덮어쓰지 않도록 종료합니다. 파일을 복사해 보관한 뒤 UTF-8 JSON 형식과 필수 항목을 확인하세요.
-- 목록을 모두 지운 뒤 저장하려면 추가 확인이 필요합니다. 저장 직전에 다른 내용이 발견되면 중단합니다. 이때 현재 내용을 따로 기록하고 외부 파일을 확인한 후 불러오기 여부를 정하세요. 여러 창에서 동시에 수정하지 마세요.
+- 목록을 모두 지운 뒤 저장하려면 추가 확인이 필요합니다. 저장 직전에 파일 내용이 마지막으로 읽거나 저장한 일정과 다르면 중단합니다. 이때 현재 내용을 따로 기록하고 외부 파일을 확인한 후 불러오기 여부를 정하세요. 키 순서와 들여쓰기는 무시하지만 추가 필드의 정수·실수·불리언과 파일의 유무는 구별합니다.
+- 이 버전의 9번 메뉴는 마지막 확인부터 파일 교체까지 잠금을 사용합니다. 잠금을 얻지 못하면 저장하지 않고 현재 목록을 유지합니다. 다른 창의 저장이 끝났는지 확인한 뒤 다시 시도하세요. 10번은 읽은 시점의 목록을 보여 줍니다. 다른 프로그램이나 구버전의 쓰기는 막지 못하므로 한 창에서만 수정하세요.
+- 10번에서 변경을 버리겠다고 답하면 파일을 다시 읽습니다. JSON 키가 중복되거나 프로그램이 처리하기 어려울 정도로 깊게 중첩된 파일은 원본을 보존하고 오류를 알립니다.
+- 저장 함수에는 문자열 키를 가진 딕셔너리, 리스트, 문자열, 정수, 유한한 실수, 불리언, None으로 구성한 일정만 전달하세요. 숫자 키와 튜플 등은 변환 과정에서 값이나 자료형이 바뀔 수 있어 거부합니다.
+- 실수를 읽고 다시 쓸 때 원래 십진수 값이 달라지면 읽기를 중단하고 파일을 보존합니다. 예를 들어 0.10은 허용하지만 1.00000000000000001과 1e-999는 거부합니다. 정밀한 추가 정보가 필요하면 원본을 백업하고 해당 수치를 문자열로 보관하세요.
+- 가장 큰 일정 번호에 1을 더한 값이 현재 Python의 정수 자릿수 한도를 넘으면 신규 등록을 중단합니다. 기존 번호는 그대로 유지됩니다.
 - 강제 종료나 입력 중단은 미저장 변경을 잃을 수 있습니다. 임시 파일 교체는 영구 백업을 만들지 않습니다.
 
 ## 11. 테스트 및 검증
@@ -309,7 +318,7 @@ python -m unittest discover -v
 python test_schedule.py
 ```
 
-보완본에서 기존 저장 모듈 17건과 메뉴 보호 7건을 합친 24건이 Linux의 Python 3.12.14 및 3.14.6에서 통과했습니다. 마지막 명령은 직접 입력하는 수동 검사입니다. 아래 11-1부터 11-4는 기존 팀의 통합 및 모듈 검증 기록입니다.
+첫 명령은 저장 모듈 17건만 실행합니다. 두 번째 명령은 저장 모듈 17건, 메뉴 보호 7건, 기존 회귀 검사 26건과 추가 회귀 검사 13건을 포함해 총 63건을 실행합니다. Linux의 Python 3.12.14와 3.14.6에서 63건이 모두 통과했습니다. 2026-12-13 Windows Python 3.14.7 및 Rich 14.2.0 환경에서도 전체 63건이 통과했습니다. `python main.py`로 메뉴 0~10, 한글 입력·표시, 저장 후 재실행, 미저장 변경 보호, 외부 변경 감지 및 저장 잠금 동작을 확인했습니다. 마지막 명령은 직접 입력하는 수동 검사입니다. 아래 11-1부터 11-4는 기존 팀의 통합 및 모듈 검증 기록입니다.
 
 ### 11-1. 통합 테스트
 
@@ -408,4 +417,6 @@ OK
 - [Python copy 문서](https://docs.python.org/3/library/copy.html)와 [JSON 문서](https://docs.python.org/3/library/json.html)를 참고해 마지막 저장 상태와 현재 목록을 구분하고 비유한 숫자 처리를 점검했습니다.
 - 기준 소스와 저장 기능 변경 이력은 [팀 통합 커밋 84ac36d](https://github.com/josunyoung06-gif/student-schedule-manager/tree/84ac36df1b6968e25424c70e2168011e217bc69a)와 [PR #1](https://github.com/josunyoung06-gif/student-schedule-manager/pull/1)에서 확인할 수 있습니다.
 - 실행 화면은 [xterm.js](https://github.com/xtermjs/xterm.js) 터미널에서 캡처했습니다. 프로그램 실행 시 별도로 설치할 필요는 없습니다.
+- Python 표준 라이브러리의 [JSON 직렬화](https://docs.python.org/3.14/library/json.html#json.dumps), [Windows 잠금](https://docs.python.org/3.14/library/msvcrt.html#msvcrt.locking), [Unix 잠금](https://docs.python.org/3.14/library/fcntl.html#fcntl.flock) 문서로 저장 전 비교와 파일 잠금 방식을 확인했습니다.
+- Python 문서의 [JSON 숫자 읽기](https://docs.python.org/3.14/library/json.html#json.load), [Decimal](https://docs.python.org/3.14/library/decimal.html#decimal.Decimal), [정수 자릿수 제한](https://docs.python.org/3.14/library/sys.html#sys.get_int_max_str_digits)을 참고해 숫자 처리 범위를 확인했습니다.
 - 생성형 AI(ChatGPT, Codex): 코드 구현 및 개선 등에 활용.
