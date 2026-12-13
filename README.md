@@ -23,23 +23,23 @@
 
 ## 3. 팀원별 역할 분담
 
-### 팀장: main.py
+### 팀장 (@josunyoung06-gif): main.py
 - 프로그램 실행 메뉴 구현
 - 전체 기능 연결 및 통합
 - 통합 테스트 진행
 - GitHub 관리 및 README 작성
 
-### 팀원 1: schedule.py
+### 팀원 1 (@sinyerim): schedule.py
 - 일정 등록·수정·삭제·조회 기능 구현
 - 일정 입력값 유효성 검사
 - 일정 관리 모듈 독립 테스트
 
-### 팀원 2: deadline.py
+### 팀원 2 (@songhh7297): deadline.py
 - D-Day 계산 기능 구현
 - 마감일순 정렬 기능 구현
 - 중요도순 정렬 기능 구현
 
-### 팀원 3: storage.py
+### 팀원 3 (@Brighten-Help): storage.py
 - 일정 완료 처리 기능 구현
 - 일정 저장 및 불러오기 기능 구현
 - 저장 데이터 유효성 검사 및 예외 처리
