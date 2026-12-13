@@ -4,7 +4,10 @@
 import json
 import os
 import tempfile
+from contextlib import contextmanager
+from copy import deepcopy
 from datetime import date
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 
@@ -64,10 +67,65 @@ def _validate_schedules(schedules):
             raise ValueError(f"{index}번째 일정 날짜 형식이 YYYY-MM-DD가 아닙니다.")
 
 
+@contextmanager
+def save_lock():
+    """같은 폴더를 쓰는 CLI끼리 확인부터 파일 교체까지 한 번에 한 곳에서 진행한다."""
+    # JSON은 교체되므로 고정된 별도 파일을 잠근다. 닫으면 풀리며 파일은 지우지 않는다.
+    with DATA_FILE.with_name(".schedules.lock").open("a+b") as lock:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise OSError("저장 잠금을 얻지 못했습니다. 다른 창과 파일 권한을 확인하세요.") from exc
+        yield
+
+
+def _check_json_types(value):
+    """JSON 변환 시 키나 값의 자료형이 바뀌는 입력을 거부한다."""
+    if type(value) is dict:
+        for key, child in value.items():
+            if type(key) is not str:
+                raise ValueError("저장할 JSON 객체의 키는 문자열이어야 합니다.")
+            _check_json_types(child)
+    elif type(value) is list:
+        for child in value:
+            _check_json_types(child)
+    elif value is not None and type(value) not in (str, int, float, bool):
+        raise TypeError("저장할 수 없는 JSON 자료형입니다.")
+
+
+def _read_float(token):
+    # JSON으로 다시 쓸 때 십진수 값이 달라지면 원본을 보호한다.
+    value = float(token)
+    try:
+        if Decimal(token) == Decimal(str(value)):
+            return value
+    except InvalidOperation:
+        pass
+    raise ValueError("정밀도를 유지할 수 없는 실수입니다. 원본 숫자를 확인하세요.")
+
+
+def _serialize_schedules(schedules):
+    try:
+        _check_json_types(schedules)
+        _validate_schedules(schedules)
+        # 시작할 때 복사할 수 없는 깊이의 자료로 기존 파일을 교체하지 않는다.
+        for item in schedules:
+            if len(item) > 6:
+                deepcopy(item)
+        return json.dumps(schedules, ensure_ascii=False, indent=2, allow_nan=False)
+    except RecursionError as exc:
+        raise ValueError("저장 데이터가 순환하거나 너무 깊게 중첩되어 있습니다.") from exc
+
+
 # 일정 저장
 def save_schedules(schedules):
-    _validate_schedules(schedules)
-    payload = json.dumps(schedules, ensure_ascii=False, indent=2, allow_nan=False)
+    payload = _serialize_schedules(schedules)
     # 기존 파일은 임시 파일에 정상적으로 쓴 뒤에만 교체한다.
     temp_path = None
     try:
@@ -87,17 +145,29 @@ def save_schedules(schedules):
             temp_path.unlink(missing_ok=True)
 
 
+def _unique_object(pairs):
+    # dict로 바꾼 뒤에는 같은 이름의 앞선 값을 복구할 수 없다.
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("저장 파일에 중복된 JSON 키가 있습니다.")
+        result[key] = value
+    return result
+
+
 # 일정 불러오기
 def read_saved_file():
     """파일 부재와 저장된 빈 목록을 구분해야 하는 경우 사용한다."""
     try:
         with DATA_FILE.open("r", encoding="utf-8") as file:
-            schedules = json.load(file)
+            schedules = json.load(file, object_pairs_hook=_unique_object, parse_float=_read_float)
+        _validate_schedules(schedules)
+        # 추가 필드까지 포함해 저장할 수 없는 값(NaN, 무한대 등)은 거부한다.
+        json.dumps(schedules, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    except RecursionError as exc:
+        raise ValueError("저장 데이터가 너무 깊게 중첩되어 있습니다.") from exc
     except (json.JSONDecodeError, UnicodeError) as exc:
         raise ValueError("저장 파일을 읽을 수 없습니다. 원본 파일을 확인하세요.") from exc
-    _validate_schedules(schedules)
-    # 추가 필드까지 포함해 저장할 수 없는 값(NaN, 무한대 등)은 거부한다.
-    json.dumps(schedules, ensure_ascii=False, allow_nan=False).encode("utf-8")
     return schedules
 
 
